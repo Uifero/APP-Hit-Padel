@@ -443,6 +443,8 @@ function renderProximaPartidaPublica(catKey) {
 }
 
 function render() {
+  // Saiu da TV (lobby, reservas, outro torneio sem ?tv=1): o rodízio de slides não pode ficar rodando
+  if (tvTimer && (reservasView || !currentTournamentId || !isModoTV())) { clearInterval(tvTimer); tvTimer = null; }
   if (reservasView) { renderReservas(); return; }
   if (!currentTournamentId) { renderLobby(); return; }
   if (!state) {
@@ -513,7 +515,10 @@ function render() {
 }
 
 function renderModoTV(catKey) {
-  if (!tvTimer) tvTimer = setInterval(() => { tvSlide = (tvSlide + 1) % 2; render(); }, 8000);
+  // Público na TV de um Americano: sem slide de Ranking, fica parado no "Ao vivo agora"
+  const soAoVivo = !isAdmin && state.tipo !== 'chaves';
+  if (soAoVivo) { clearInterval(tvTimer); tvTimer = null; tvSlide = 1; }
+  else if (!tvTimer) tvTimer = setInterval(() => { tvSlide = (tvSlide + 1) % 2; render(); }, 8000);
   const catPlayers = state.players.filter((p) => categoriaOf(p) === catKey);
   const catRounds = state.rounds[catKey] || [];
   const catGroups = state.grupos.filter((g) => g.categoria === catKey);
@@ -992,16 +997,18 @@ function renderAvisoDescanso(catRounds, catPlayers) {
 }
 function renderAmericanoView(catRounds, stats, catPlayers, catKey) {
   if (!catRounds.length) return '';
+  // Ranking de pontos do Americano é só do admin: link com ?tab=ranking cai em Rodadas pro público
+  if (!isAdmin && tab === 'ranking') { tab = 'rodadas'; syncUrlEstadoView(); }
   const podeGerarFinal = state.tipo === 'mini' && !catRounds.some((r) => r.isFinal) && catRounds.length > 0 && !roundsWithoutScores(catRounds) && catPlayers.length >= 4;
   return `
     <div class="tabs">
       <button class="tab ${tab === 'rodadas' ? 'active' : ''}" data-action="tab" data-tab="rodadas">Rodadas</button>
-      <button class="tab ${tab === 'ranking' ? 'active' : ''}" data-action="tab" data-tab="ranking">Ranking</button>
+      ${isAdmin ? `<button class="tab ${tab === 'ranking' ? 'active' : ''}" data-action="tab" data-tab="ranking">Ranking</button>` : ''}
       <button class="tab ${tab === 'aovivo' ? 'active' : ''}" data-action="tab" data-tab="aovivo">Ao Vivo</button>
     </div>
     ${isAdmin && podeGerarFinal ? `<button class="btn-primary" style="margin-bottom:14px" data-action="gerar-final">🏆 Gerar final (top 4)</button>` : ''}
     ${tab === 'rodadas' ? renderAvisoDescanso(catRounds, catPlayers) + renderGerarHorariosPanel(catKey) + renderRounds(catRounds, catKey) : ''}
-    ${tab === 'ranking' ? renderRanking(stats) : ''}
+    ${tab === 'ranking' ? `<div class="hint" style="text-align:left;margin-bottom:8px">🔒 Só você (admin) vê este ranking. O público vê rodadas, resultados e jogos ao vivo.</div>` + renderRanking(stats) : ''}
     ${tab === 'aovivo' ? renderAoVivoModulo(catKey) : ''}
   `;
 }
@@ -1377,7 +1384,7 @@ function renderVisibilidadeModulo() {
     <div class="field">
       <label>Visibilidade pro público</label>
       <button class="mode-btn ${state.visivelPublico ? 'active' : ''}" data-action="toggle-visivel">${state.visivelPublico ? '✓ Visível (torneio postado)' : 'Oculto'}</button>
-      <div class="hint" style="text-align:left;margin-top:4px">${state.visivelPublico ? 'Qualquer pessoa com o link já vê rodadas, chaves e ranking.' : 'Ninguém vê nada do torneio ainda. Ative quando quiser divulgar.'}</div>
+      <div class="hint" style="text-align:left;margin-top:4px">${state.visivelPublico ? (state.tipo === 'chaves' ? 'Qualquer pessoa com o link já vê rodadas, chaves e ranking.' : 'Qualquer pessoa com o link já vê rodadas, resultados e jogos ao vivo. O ranking de pontos só aparece pra você (admin).') : 'Ninguém vê nada do torneio ainda. Ative quando quiser divulgar.'}</div>
     </div>
     <div class="field">
       <label>Inscrições públicas</label>
@@ -2350,7 +2357,7 @@ function compartilharTorneioHandler() {
     persist({ ...state, visivelPublico: true });
   }
   const link = `${window.location.origin}${window.location.pathname}?t=${currentTournamentId}`;
-  const mensagem = `🎾 ${state.name}\nAcompanhe rodadas, ranking e resultados ao vivo, direto do celular:\n${link}`;
+  const mensagem = `🎾 ${state.name}\nAcompanhe rodadas, resultados e jogos ao vivo, direto do celular:\n${link}`;
   window.open(`https://wa.me/?text=${encodeURIComponent(mensagem)}`, '_blank');
 }
 // Gera a imagem do QR num serviço externo (api.qrserver.com) — o link em si já é público (mesmo que
